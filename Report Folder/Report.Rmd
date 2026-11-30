@@ -1,7 +1,7 @@
 ---
 title: "Where were first-time NCT pass rates highest in 2024 compared to national average?"
 subtitle: "ST302 Data Visualisation | Group Project"
-author: "Sean Ryan Yates (24735845)"
+author: "Sean Ryan Yates ()"
 output:
   html_document:
     code_folding: hide
@@ -10,15 +10,15 @@ editor_options:
     wrap: 72
 ---
 
-use the Viridis R Package for colour blind safe options for the map use
+#use the Viridis R Package for colour blind safe options for the map use
 plasma
 
-2023 and 2024 are full of data except for northpoint centres (otehr then
-that full)
+#2023 and 2024 are full of data except for northpoint centres (otehr
+then that full)
 
-possible qeustion if lecturer says yes to population data: what is the
-average car per household assuming 3 per house given that the family had
-to test their car in the year 2024
+#possible qeustion if lecturer says yes to population data: what is the
+average car per #household assuming 3 per house given that the family
+had to test their car in the year 2024
 
 ```         
         - carsperhouse = pass+fail / (pop/3)
@@ -43,11 +43,11 @@ load("data/cartest.Rdata")
 
 NCT is a form of car safety testing where a owner of a car is legally
 required to bring their car in to get checked for the safety of other
-drivers on the road and their own vichecles safety
+drivers on the road and their own vehicles safety
 
 The data consists of NCT data reports consisting of :
 
-1.  `Statistic` which is a factor varible containing :
+1.  `Statistic` which is a factor variable containing :
 
     - `Pass: Initial Test`: where the car passed the safety test on the
       first attempt.
@@ -55,8 +55,8 @@ The data consists of NCT data reports consisting of :
     - `Pass: Initial Test`: where the car passed the safety test on the
       first attempt.
 
-    - `Fail: Initial Test`: where the car didnt not pass the safety test
-      on the first attempt.
+    - `Fail: Initial Test`: where the car didn't not pass the safety
+      test on the first attempt.
 
     - `Pass: Following Re-Test`: where the car failed initial safety
       test but passed the resit safety test.
@@ -70,10 +70,10 @@ The data consists of NCT data reports consisting of :
 
 3.  `Total Number Of Cars Tested` : a count of all the cars tested.
 
-4.  `Test.Centre` : which is a factor of all the individual test centres
+4.  `Test.Centre` : which is a factor of all the individual test centers
     where the tests were preformed .
 
-5.  `2006-2012 2014-2024` : are years for which the data is recored and
+5.  `2006-2012 2014-2024` : are years for which the data is recorded and
     the statistics of all the above .
 
 Questions to answer using the data:
@@ -298,3 +298,5 @@ Ankush ...
 ...
 
 - ... .... ...
+
+![]()
