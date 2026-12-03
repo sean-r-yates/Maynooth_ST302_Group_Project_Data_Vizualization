@@ -1,40 +1,19 @@
 ---
-title: "Where were first-time NCT pass rates highest in 2024 compared to national average?"
+title: "How has the proportion of successful NCT tests achieved through retesting varied across Irish counties?"
 subtitle: "ST302 Data Visualisation | Group Project"
 author: "Sean Ryan Yates (24735845)"
 output:
   html_document:
     code_folding: hide
-editor_options: 
-  markdown: 
-    wrap: 72
 ---
-
-use the Viridis R Package for colour blind safe options for the map use
-plasma
-
-2023 and 2024 are full of data except for northpoint centres (otehr then
-that full)
-
-possible qeustion if lecturer says yes to population data: what is the
-average car per household assuming 3 per house given that the family had
-to test their car in the year 2024
-
-```         
-        - carsperhouse = pass+fail / (pop/3)
-```
-
-else; if you were choosing where to book a NCT which counties had the
-highest first-time pass rates in 2024 and how did they compare to the
-national average
 
 ```{r,include=FALSE}
 #initial run to load packages and load data
 library(dplyr)
 library(tidyr)
 library(ggplot2)
-library(sf)
-library(ggrepel)
+library(viridis)
+library(patchwork)
 
 load("data/cartest.Rdata")
 ```
@@ -47,89 +26,39 @@ drivers on the road and their own vichecles safety
 
 The data consists of NCT data reports consisting of :
 
-1.  `Statistic` which is a factor varible containing :
+- `Test.Centre`: a factor identifying the test centre or national summary.
+- `Statistic`: a factor with six levels:
+  - `Pass: Initial Test`: successful initial inspections.
+  - `Fail: Initial Test`: unsuccessful initial inspections.
+  - `Pass: Following Re-Test`: successful retests.
+  - `Fail or No Show Following Re-Test`: unsuccessful retests and missed retest appointments, combined in one category.
+  - `Total Number of Passes`: the sum of initial passes and retest passes.
+  - `Total Number of Cars Tested`: the sum of initial passes and initial failures.
+- Year columns (`2006`–`2012` and `2014`–`2024`): counts for each statistic and test centre.
 
-    - `Pass: Initial Test`: where the car passed the safety test on the
-      first attempt.
-
-    - `Pass: Initial Test`: where the car passed the safety test on the
-      first attempt.
-
-    - `Fail: Initial Test`: where the car didnt not pass the safety test
-      on the first attempt.
-
-    - `Pass: Following Re-Test`: where the car failed initial safety
-      test but passed the resit safety test.
-
-    - `Fail or No Show Following Re-Test`: where the car Failed Initial
-      test and either failed the following resit of the safety test or
-      failed to show up for the following resit of the safety test .
-
-2.  `Total Number Of Passes` : a count for the total amount of cars
-    which passed the Safety test.\
-
-3.  `Total Number Of Cars Tested` : a count of all the cars tested.
-
-4.  `Test.Centre` : which is a factor of all the individual test centres
-    where the tests were preformed .
-
-5.  `2006-2012 2014-2024` : are years for which the data is recored and
-    the statistics of all the above .
-
-Questions to answer using the data:
-
-**Where were first-time NCT pass rates highest in 2024 compared to
-national average?**
-
-...
-
-...
-
-...
-
-...
 
 ### data adjustments
+The data is organised by centre, so a loopup table was made to assign each centre to its county,
+the national summary is removed before aggregation to avoid double counting,
+
+the two pass categories are selected, the data formed into one centre and year per row, and na's are removed
+
+for each county and year initial passes and successful retests are summed before caluclating the percentage :
+
+$$
+\text{Retest contribution (\%)} =
+\frac{\text{Successful retests}}{\text{Initial passes} + \text{Successful retests}} \times 100.
+$$
+
+by summing before calculating the percentage accounts for higher testing volumes contribute proportionally, 
+the national percenrage is calculated using the same method across all counties.
+the missing year 2013, is inserted using complete and remains missing rather then being replaced with zeros.
+
+counties are ordered according to their pooled percentage across all years, calculated using total counts rather than unweighted average of annual percentages so years with mroe successful outcomes carry more weight
+
 
 ```{r data-Adjustment}
 
-#making the data in long format, 
-#centre is the name of the centre
-#outcome is pass for initial pass and fail for initial fail
-#count is the year 2024's count for each centre
-initial_longer <- cartest |>
-  transmute(
-    centre = as.character(Test.Centre),
-    outcome = recode(as.character(Statistic),
-      "Pass: Initial Test" = "pass",#make sure to mention taht pass / fail are the initial pass fail 
-      "Fail: Initial Test" = "fail",
-      .default = NA_character_
-    ),
-    count = `2024`
-  ) |>
-  filter(!is.na(outcome))
-
-#making it wider and adding a total column 
-initial_wider <- initial_longer |>
-  pivot_wider(
-    names_from = outcome, 
-    values_from = count
-    ) |>
-  mutate(total = pass + fail) 
-
-#removing the sum count for the graph later / and dropping the NA which is Northpoint initial_wider |> filter(is.na(pass)|is.na(fail)) how i confirmed it was the only one
-  
-initial_wider <- initial_wider |>
-  filter(centre !="All test results") |>
-  drop_na(centre,pass,fail)
-
-#sum of pass, fail, total tests, to find the national average passing rate
-pass_national <- sum(initial_wider$pass)
-fail_national <- sum(initial_wider$fail)
-total_tests_national<- sum(initial_wider$total)
-national_mean <- 100 * pass_national/total_tests_national 
-
-#Save which Centre is in which county source https://www.ncts.ie/locations/
 centre_counties <- tribble(
   ~centre, ~county,
   "Abbeyfeale", "Limerick",
@@ -171,6 +100,7 @@ centre_counties <- tribble(
   "Naas", "Kildare",
   "Navan", "Meath",
   "Nenagh", "Tipperary",
+  "Northpoint", "Dublin",
   "Northpoint Ballymun 1", "Dublin",
   "Northpoint Ballymun 2", "Dublin",
   "Portlaoise", "Laois",
@@ -184,117 +114,179 @@ centre_counties <- tribble(
   "Youghal", "Cork"
 )
 
-#adds county to the wider dataset by matching centre
-centre_tests <- initial_wider |> left_join(centre_counties, by = "centre")
-
-county_rates <- centre_tests |>
-  group_by(county) |>
-  summarise(
-    centres = n(),
-    passes = sum(pass),
-    totals = sum(total),
-    .groups = "drop"
-  ) |>
+initial_longer <- cartest |>
+  filter(
+    Test.Centre != "All test results",
+    Statistic %in% c(
+      "Pass: Initial Test",
+      "Pass: Following Re-Test"
+      )
+    )|> 
   mutate(
-    pass_rate = 100 * passes / totals,
-    precentage_difference = pass_rate - national_mean
+    centre = as.character(Test.Centre),
+    outcome = recode(as.character(Statistic),
+      "Pass: Initial Test" = "pass",
+      "Pass: Following Re-Test" = "retest_pass"
+    )
+  ) |>
+  select(centre, outcome, matches("^20[0-9]{2}$"))|>
+  pivot_longer(
+    cols = matches("^20[0-9]{2}$"),
+    names_to = "year",
+    values_to = "count"
+  )|>
+  mutate(year = as.numeric(year))
+
+county_data <- initial_longer |>
+  pivot_wider(
+    names_from = outcome, 
+    values_from = count
+    ) |>
+  drop_na(centre,pass,retest_pass)|>
+  left_join(centre_counties, by = "centre")
+
+county_rates <- county_data |>
+  group_by(county,year)|>
+  summarize(
+    pass = sum(pass),
+    retest_pass=sum(retest_pass),
+    .groups ="drop"
+  )|>
+  mutate(
+    total_pass = pass+retest_pass,
+    retest_percentage = 100 * retest_pass / total_pass
+  ) |>
+  complete(county, year=2006:2024)
+
+county_order <- county_rates|>
+  group_by(county)|>
+  summarize(
+    past_percentage = 100*sum(retest_pass,na.rm=TRUE)/
+      sum(total_pass,na.rm = TRUE),
+    .groups="drop"
+  )|>
+  arrange(past_percentage)
+
+county_rates <- county_rates|>
+  mutate(
+    county = factor( county,levels= county_order$county)
   )
 
-top3_counties <- county_rates|>slice_max(pass_rate,n=3)#top 3 countys
-lowest_county <- county_rates|>slice_min(pass_rate,n=1)#find which is the worst
-count_above_mean<-sum(county_rates$precentage_difference>0)#find above mean counties
 ```
 
 ### Analysis
+A heatmap was chosen to plot county and year, the viridis colour pallete indicates the share of successful outcomes achieved through retesting, the darker the colour the lower contributions, brighter colours indicate higher contributions, aswell as being colour vision friendly scale, gray indicates missing data
 
-```{r graph,fig.align='center',fig.width=8,fig.height=8}
-#reading in the data 
-ireland <- st_read("data/ie_county_26.json", quiet = TRUE) |>
-  st_set_crs(NA) |>
-  st_set_crs(29903) |>
-  transmute(county = AREA_NAME)
+  ---------------------------------------------- SUBJECT TO CHANGE
+the national trend is displayed as a line graph above the heatmap, sharing the same horizontal year positions,
+this gives the national trend for each available year and highlights changes on the national level, the gap in the line during 2013 avoids implying that observations exist for that year
 
-#removes nothen ireland 
-county_map<- ireland |> filter(county != "Nothern Ireland")
 
-#adds county rates to the existing geo data 
-county_map <- county_map |> left_join(county_rates , by="county")
+```{r graph,fig.align='center',fig.width=12,fig.height=9}
+national_rates<-county_rates |>
+  filter(!is.na(retest_percentage)) |>
+  group_by(year) |>
+  summarise(
+    retest_percentage =
+      100 * sum(retest_pass) / sum(total_pass),
+    .groups = "drop"
+  ) |>
+  complete(year = 2006:2024)|>
+  mutate(
+    percentage_label = paste0(round(retest_percentage, 1), "%")
+  )
 
-#using the data to make labels for top 3
-labels <- county_map |> 
-  filter(county %in% top3_counties$county) |>
-  mutate(county_label = paste0(county, "\n", round(pass_rate, 2), "%"))
 
-#plot
-ggplot() +
-  geom_sf(
-    data = county_map,
-    aes(fill = pass_rate),
-    colour = "white"
+# National trend graph  ---------------------------------------------- SUBJECT TO CHANGE 
+national_graph <- ggplot(
+  national_rates,
+  aes(x = factor(year), y = retest_percentage, group = 1)
+) +
+  geom_line(colour = "#21918c", linewidth = 1, na.rm = TRUE) +
+  geom_point(colour = "#21918c", size = 2, na.rm = TRUE) +
+  geom_text(
+    aes(label = percentage_label),
+    vjust = -1,
+    size = 3,
+    na.rm = TRUE
   ) +
-  geom_sf_label(
-    data = labels,
-    aes(label = county_label), 
-    fontface = "bold",
-    size= 4,
-    fill = scales::alpha("white",.6)
+  scale_x_discrete(limits = as.character(2006:2024)) +
+  scale_y_continuous(
+    labels = scales::label_number(suffix = "%"),
+    expand = expansion(mult = c(0.1, 0.3))
   ) +
+  labs(
+    x = NULL,
+    y = "National"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    panel.grid.minor = element_blank()
+  )  #---------------------------------------------- SUBJECT TO CHANGE 
+
+
+# County heatmap
+county_graph <- ggplot(
+  county_rates,
+  aes(x = factor(year), y = county, fill = retest_percentage)
+) +
+  geom_tile(colour = "white") +
+  scale_x_discrete(limits = as.character(2006:2024)) +
   scale_fill_viridis_c(
-    option = "plasma",
-    name = "First-time pass rate",
+    name = "Share of passes from retests",
+    labels = scales::label_number(suffix = "%"),
     guide = guide_colourbar(
       barwidth = grid::unit(10, "cm"),
       barheight = grid::unit(0.4, "cm")
     )
   ) +
-  coord_sf(datum = NA) +
   labs(
-    title = "First-time NCT pass rates by county",
-    subtitle = paste("2024 - National pass rate:", round(national_mean,2),"%"),
-    caption = "Data: RSA (2024)  |  County Boundaries: CSO"
+    x = "Year",
+    y = "County",
+    caption = "NCT Data | Grey indicates missing data"
   ) +
-  theme_void() +
+  theme_minimal() +
   theme(
-    
     legend.position = "bottom",
-    legend.title.position = "top",
-    legend.title = element_text(face = "bold", size = 10),
-    
-    plot.title.position = "plot",
-    plot.caption.position = "plot",
-    plot.title = element_text(face = "bold", size = 19, hjust=1),
-    plot.subtitle = element_text(colour = "gray30", hjust=0.5),
-    plot.caption = element_text(colour = "gray30",hjust=0.5, size=7),
-    plot.margin = margin(10, 16, 10, 16)
+    panel.grid = element_blank()
   )
+
+# Combine both graphs  ---------------------------------------------- SUBJECT TO CHANGE 
+national_graph / county_graph +
+  plot_layout(heights = c(1, 4)) +
+  plot_annotation(
+    title = "Contribution of retests to successful NCT outcomes",
+    subtitle = "National trend and county comparison, 2006–2024",
+    theme = theme(
+      plot.title = element_text(face = "bold")
+    )
+  )
+ # ---------------------------------------------- SUBJECT TO CHANGE 
+county_order |> #top 5 counties with highest cotribution 
+  slice_max(past_percentage, n = 5)
+
+county_order |> #lowest 5 with lowest contribution
+  slice_min(past_percentage, n = 5)
+
+
 
 ```
 
 ### Conclusion
 
+
+
+
 #### Sources
 
-[/resources](/resources)
+- ST302 group project NCT test-centre dataset, `cartest.Rdata` (2006–2024, excluding 2013).
+- Centre-to-county lookup constructed for the group project from the centre names and locations.
+- [Group project resources](/resources)
 
-#### Responsibilities of each member:
+#### Individual contribution
 
-The report was decided to be formatted as all group memebers come up
-with their own Question, Make a report for that question in the same
-format as this one, then when all questions have been answered which
-they are entirely responsable for, merge all the questions in a final
-Report which will be a joint effort of all memebers.
+Sean Ryan Yates (24735845): research question on the contribution of successful retests, centre-to-county mapping, data reshaping and aggregation, validation of the total statistics, national trend and county heatmap, interpretation of results and conclusion for this question.
 
-Sean Ryan Yates (24735845):
 
-- Question : Where were first-time NCT pass rates highest in 2024
-  compared to national average?
-
-- example(banger job on intro to data) : something
-
-Ankush ...
-
-- ... ... ...
-
-...
-
-- ... .... ...
