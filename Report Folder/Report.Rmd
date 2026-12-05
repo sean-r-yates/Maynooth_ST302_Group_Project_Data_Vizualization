@@ -1,117 +1,127 @@
 ---
-title: "How has the proportion of successful NCT tests achieved through retesting varied across Irish counties?"
-subtitle: "ST302 Data Visualisation | Group Project"
-author: "Sean Ryan Yates (24735845)"
-output:
-  html_document:
-    code_folding: hide
+title: 'Final Draft : Which Irish counties had the most consistent contribution of
+  successful retests to total NCT passes between 2006 and 2024'
+author: "Sean Ryan Yates"
+date: "`r Sys.Date()`"
+output: html_document
 ---
 
-```{r,include=FALSE}
-#initial run to load packages and load data
+
+```{r setup, include=FALSE}
 library(dplyr)
 library(tidyr)
 library(ggplot2)
-library(viridis)
-library(patchwork)
+library(sf)
 
 load("data/cartest.Rdata")
 ```
 
-### introduction of data
+### Introduction to the data
 
-NCT is a form of car safety testing where a owner of a car is legally
-required to bring their car in to get checked for the safety of other
-drivers on the road and their own vichecles safety
+The National Car Test (NCT) checks the roadworthiness of vehicles in Ireland.
 
-The data consists of NCT data reports consisting of :
+The data was provided for Group B by the lecturer and comes from the Central Statistics Office (CSO). It contains car test data from Ireland for 51 named test centres across 18 available years between 2006 and 2024. The year 2013 is not included in the original dataset.
 
-- `Test.Centre`: a factor identifying the test centre or national summary.
-- `Statistic`: a factor with six levels:
-  - `Pass: Initial Test`: successful initial inspections.
-  - `Fail: Initial Test`: unsuccessful initial inspections.
-  - `Pass: Following Re-Test`: successful retests.
-  - `Fail or No Show Following Re-Test`: unsuccessful retests and missed retest appointments, combined in one category.
-  - `Total Number of Passes`: the sum of initial passes and retest passes.
-  - `Total Number of Cars Tested`: the sum of initial passes and initial failures.
-- Year columns (`2006`–`2012` and `2014`–`2024`): counts for each statistic and test centre.
+The dataset, `cartest`, contains the following variables:
 
+-   `Test.Centre`: a factor identifying the test centre or national summary.
+-   `Statistic`: a factor with six levels:
+    -   `Pass: Initial Test`: successful initial inspections.
+    -   `Fail: Initial Test`: unsuccessful initial inspections.
+    -   `Pass: Following Re-Test`: successful retests.
+    -   `Fail or No Show Following Re-Test`: unsuccessful retests and missed retest appointments, combined in one category.
+    -   `Total Number of Passes`: the sum of initial passes and retest passes.
+    -   `Total Number of Cars Tested`: the sum of initial passes and initial failures.
+-   Year columns (`2006`--`2012` and `2014`--`2024`): counts for each statistic and test centre.
 
-### data adjustments
-The data is organised by centre, so a loopup table was made to assign each centre to its county,
-the national summary is removed before aggregation to avoid double counting,
+### Data adjustments
 
-the two pass categories are selected, the data formed into one centre and year per row, and na's are removed
+The data is organised by test centre, so a lookup table was made to assign each centre to its county and province. The national summary, `All test results`, is removed before aggregation to avoid double counting.
 
-for each county and year initial passes and successful retests are summed before caluclating the percentage :
+The two pass categories are selected, the data is reshaped into one row per centre and year, and rows with missing counts in either pass category are removed. A check is carried out to ensure that each retained centre has been assigned to a county and province and that all 26 counties are included.
+
+For each county and year, the percentage of successful NCT
+outcomes achieved through retesting is calculated. The sample
+standard deviation of these annual percentages is then used
+to measure consistency across the years.
 
 $$
-\text{Retest contribution (\%)} =
-\frac{\text{Successful retests}}{\text{Initial passes} + \text{Successful retests}} \times 100.
+P = \frac{\sum R}{\sum(I+R)} \times 100
+\qquad
+s = \sqrt{\frac{\sum(P-\bar{P})^2}{n-1}}
 $$
 
-by summing before calculating the percentage accounts for higher testing volumes contribute proportionally, 
-the national percenrage is calculated using the same method across all counties.
-the missing year 2013, is inserted using complete and remains missing rather then being replaced with zeros.
+Where:
 
-counties are ordered according to their pooled percentage across all years, calculated using total counts rather than unweighted average of annual percentages so years with mroe successful outcomes carry more weight
+- $R$ represents successful retests.
+- $I$ represents successful initial tests.
+- $P$ represents the annual retest contribution.
+- $\bar{P}$ represents the mean annual retest contribution.
+- $n$ represents the number of available years (18).
+- $s$ represents the standard deviation in percentage points.
 
+The counts are summed across test centres before calculating
+the annual percentage, so centres with more successful
+outcomes contribute proportionally.
 
-```{r data-Adjustment}
+A lower standard deviation indicates greater consistency,
+while a higher standard deviation indicates greater variation
+across the years.
 
+```{r data-adjustments}
 centre_counties <- tribble(
-  ~centre, ~county,
-  "Abbeyfeale", "Limerick",
-  "Arklow", "Wicklow",
-  "Athlone", "Westmeath",
-  "Ballina", "Mayo",
-  "Ballinasloe", "Galway",
-  "Cahir", "Tipperary",
-  "Cahirciveen", "Kerry",
-  "Carlow", "Carlow",
-  "Carndonagh", "Donegal",
-  "Carrick-on-Shannon", "Leitrim",
-  "Castlerea", "Roscommon",
-  "Castleisland", "Kerry",
-  "Cavan", "Cavan",
-  "Charleville", "Cork",
-  "Clifden", "Galway",
-  "Cork Blarney", "Cork",
-  "Cork Little Island", "Cork",
-  "Deansgrange", "Dublin",
-  "Derrybeg", "Donegal",
-  "Donegal", "Donegal",
-  "Drogheda", "Louth",
-  "Dundalk", "Louth",
-  "Ennis", "Clare",
-  "Enniscorthy", "Wexford",
-  "Fonthill", "Dublin",
-  "Galway", "Galway",
-  "Greenhills", "Dublin",
-  "Kells", "Meath",
-  "Kilkenny", "Kilkenny",
-  "Killarney", "Kerry",
-  "Letterkenny", "Donegal",
-  "Limerick", "Limerick",
-  "Longford", "Longford",
-  "Macroom", "Cork",
-  "Monaghan", "Monaghan",
-  "Mullingar", "Westmeath",
-  "Naas", "Kildare",
-  "Navan", "Meath",
-  "Nenagh", "Tipperary",
-  "Northpoint", "Dublin",
-  "Northpoint Ballymun 1", "Dublin",
-  "Northpoint Ballymun 2", "Dublin",
-  "Portlaoise", "Laois",
-  "Skibbereen", "Cork",
-  "Sligo", "Sligo",
-  "Tralee", "Kerry",
-  "Tuam", "Galway",
-  "Tullamore", "Offaly",
-  "Waterford", "Waterford",
-  "Westport", "Mayo",
-  "Youghal", "Cork"
+  ~centre, ~county, ~province,
+  "Abbeyfeale", "Limerick", "Munster",
+  "Arklow", "Wicklow", "Leinster",
+  "Athlone", "Westmeath", "Leinster",
+  "Ballina", "Mayo", "Connacht",
+  "Ballinasloe", "Galway", "Connacht",
+  "Cahir", "Tipperary", "Munster",
+  "Cahirciveen", "Kerry", "Munster",
+  "Carlow", "Carlow", "Leinster",
+  "Carndonagh", "Donegal", "Ulster",
+  "Carrick-on-Shannon", "Leitrim", "Connacht",
+  "Castlerea", "Roscommon", "Connacht",
+  "Castleisland", "Kerry", "Munster",
+  "Cavan", "Cavan", "Ulster",
+  "Charleville", "Cork", "Munster",
+  "Clifden", "Galway", "Connacht",
+  "Cork Blarney", "Cork", "Munster",
+  "Cork Little Island", "Cork", "Munster",
+  "Deansgrange", "Dublin", "Leinster",
+  "Derrybeg", "Donegal", "Ulster",
+  "Donegal", "Donegal", "Ulster",
+  "Drogheda", "Louth", "Leinster",
+  "Dundalk", "Louth", "Leinster",
+  "Ennis", "Clare", "Munster",
+  "Enniscorthy", "Wexford", "Leinster",
+  "Fonthill", "Dublin", "Leinster",
+  "Galway", "Galway", "Connacht",
+  "Greenhills", "Dublin", "Leinster",
+  "Kells", "Meath", "Leinster",
+  "Kilkenny", "Kilkenny", "Leinster",
+  "Killarney", "Kerry", "Munster",
+  "Letterkenny", "Donegal", "Ulster",
+  "Limerick", "Limerick", "Munster",
+  "Longford", "Longford", "Leinster",
+  "Macroom", "Cork", "Munster",
+  "Monaghan", "Monaghan", "Ulster",
+  "Mullingar", "Westmeath", "Leinster",
+  "Naas", "Kildare", "Leinster",
+  "Navan", "Meath", "Leinster",
+  "Nenagh", "Tipperary", "Munster",
+  "Northpoint", "Dublin", "Leinster",
+  "Northpoint Ballymun 1", "Dublin", "Leinster",
+  "Northpoint Ballymun 2", "Dublin", "Leinster",
+  "Portlaoise", "Laois", "Leinster",
+  "Skibbereen", "Cork", "Munster",
+  "Sligo", "Sligo", "Connacht",
+  "Tralee", "Kerry", "Munster",
+  "Tuam", "Galway", "Connacht",
+  "Tullamore", "Offaly", "Leinster",
+  "Waterford", "Waterford", "Munster",
+  "Westport", "Mayo", "Connacht",
+  "Youghal", "Cork", "Munster"
 )
 
 initial_longer <- cartest |>
@@ -120,8 +130,8 @@ initial_longer <- cartest |>
     Statistic %in% c(
       "Pass: Initial Test",
       "Pass: Following Re-Test"
-      )
-    )|> 
+    )
+  ) |>
   mutate(
     centre = as.character(Test.Centre),
     outcome = recode(as.character(Statistic),
@@ -129,164 +139,124 @@ initial_longer <- cartest |>
       "Pass: Following Re-Test" = "retest_pass"
     )
   ) |>
-  select(centre, outcome, matches("^20[0-9]{2}$"))|>
+  select(centre, outcome, matches("^20[0-9]{2}$")) |>
   pivot_longer(
     cols = matches("^20[0-9]{2}$"),
     names_to = "year",
     values_to = "count"
-  )|>
+  ) |>
   mutate(year = as.numeric(year))
 
 county_data <- initial_longer |>
-  pivot_wider(
-    names_from = outcome, 
-    values_from = count
-    ) |>
-  drop_na(centre,pass,retest_pass)|>
+  pivot_wider(names_from = outcome, values_from = count) |>
+  drop_na(centre, pass, retest_pass) |>
   left_join(centre_counties, by = "centre")
 
 county_rates <- county_data |>
-  group_by(county,year)|>
-  summarize(
+  group_by(county, province, year) |>
+  summarise(
     pass = sum(pass),
-    retest_pass=sum(retest_pass),
-    .groups ="drop"
-  )|>
+    retest_pass = sum(retest_pass),
+    .groups = "drop"
+  ) |>
   mutate(
-    total_pass = pass+retest_pass,
+    total_pass = pass + retest_pass,
     retest_percentage = 100 * retest_pass / total_pass
   ) |>
-  complete(county, year=2006:2024)
+  complete(nesting(county, province), year = 2006:2024)
 
-county_order <- county_rates|>
-  group_by(county)|>
-  summarize(
-    past_percentage = 100*sum(retest_pass,na.rm=TRUE)/
-      sum(total_pass,na.rm = TRUE),
-    .groups="drop"
-  )|>
-  arrange(past_percentage)
-
-county_rates <- county_rates|>
-  mutate(
-    county = factor( county,levels= county_order$county)
-  )
-
+county_consistency <- county_rates |>
+  group_by(county) |>
+  summarise(
+    years = n_distinct(year[is.finite(retest_percentage)]),
+    variation = sd(retest_percentage, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  arrange(variation)
 ```
 
 ### Analysis
-A heatmap was chosen to plot county and year, the viridis colour pallete indicates the share of successful outcomes achieved through retesting, the darker the colour the lower contributions, brighter colours indicate higher contributions, aswell as being colour vision friendly scale, gray indicates missing data
+```{r graph, fig.align='center', fig.width=8, fig.height=9, dpi=300, out.width='70%', fig.cap="Standard deviation of annual NCT retest contributions across Irish counties between 2006 and 2024. Lower values indicate greater consistency. Source: CSO car test data."}
 
-  ---------------------------------------------- SUBJECT TO CHANGE
-the national trend is displayed as a line graph above the heatmap, sharing the same horizontal year positions,
-this gives the national trend for each available year and highlights changes on the national level, the gap in the line during 2013 avoids implying that observations exist for that year
+ie_counties <- st_read("data/ie_county_26.json", quiet = TRUE) |>
+  transmute(county = tools::toTitleCase(tolower(trimws(AREA_NAME))))
 
+ie_counties <- ie_counties |>
+  st_set_crs(NA) |>
+  st_set_crs(29903)
 
-```{r graph,fig.align='center',fig.width=12,fig.height=9}
-national_rates<-county_rates |>
-  filter(!is.na(retest_percentage)) |>
-  group_by(year) |>
-  summarise(
-    retest_percentage =
-      100 * sum(retest_pass) / sum(total_pass),
-    .groups = "drop"
-  ) |>
-  complete(year = 2006:2024)|>
-  mutate(
-    percentage_label = paste0(round(retest_percentage, 1), "%")
-  )
+map_data <- ie_counties |>
+  left_join(county_consistency, by = "county") |>
+  st_transform(29903)
 
-
-# National trend graph  ---------------------------------------------- SUBJECT TO CHANGE 
-national_graph <- ggplot(
-  national_rates,
-  aes(x = factor(year), y = retest_percentage, group = 1)
-) +
-  geom_line(colour = "#21918c", linewidth = 1, na.rm = TRUE) +
-  geom_point(colour = "#21918c", size = 2, na.rm = TRUE) +
-  geom_text(
-    aes(label = percentage_label),
-    vjust = -1,
-    size = 3,
-    na.rm = TRUE
+ggplot(map_data) +
+  geom_sf(aes(fill = variation), colour = "white", linewidth = 0.4) +
+  geom_sf_label(
+    aes(label = paste0(
+                      county, "\n",
+                      round(variation, 2), " pp"
+                )),
+    size = 2.5,
+    fill = scales::alpha("white",0.5),
+    label.padding = grid::unit(0.1, "lines"),
+    fun.geometry = st_point_on_surface
   ) +
-  scale_x_discrete(limits = as.character(2006:2024)) +
-  scale_y_continuous(
-    labels = scales::label_number(suffix = "%"),
-    expand = expansion(mult = c(0.1, 0.3))
-  ) +
-  labs(
-    x = NULL,
-    y = "National"
-  ) +
-  theme_minimal() +
-  theme(
-    axis.text.x = element_blank(),
-    axis.ticks.x = element_blank(),
-    panel.grid.minor = element_blank()
-  )  #---------------------------------------------- SUBJECT TO CHANGE 
-
-
-# County heatmap
-county_graph <- ggplot(
-  county_rates,
-  aes(x = factor(year), y = county, fill = retest_percentage)
-) +
-  geom_tile(colour = "white") +
-  scale_x_discrete(limits = as.character(2006:2024)) +
   scale_fill_viridis_c(
-    name = "Share of passes from retests",
-    labels = scales::label_number(suffix = "%"),
+    option = "plasma",
+    direction = -1,
+    name = "Standard deviation (pp)",
+    breaks = c(
+      min(county_consistency$variation),
+      3, 4, 5,
+      max(county_consistency$variation)
+    ),
+    labels = c(
+      "2.09\nMost consistent",
+      "3 pp",
+      "4 pp",
+      "5 pp",
+      "5.41\nLeast consistent"
+    ),
     guide = guide_colourbar(
-      barwidth = grid::unit(10, "cm"),
-      barheight = grid::unit(0.4, "cm")
+      barwidth = grid::unit(12, "cm"),
+      barheight = grid::unit(0.5, "cm"),
+      title.position = "top",
+      title.hjust = 0.5
     )
   ) +
   labs(
-    x = "Year",
-    y = "County",
-    caption = "NCT Data | Grey indicates missing data"
+    title = "Consistency of successful NCT retest contributions",
+    subtitle = "2006–2024 | Lower standard deviation indicates greater consistency"
   ) +
-  theme_minimal() +
+  theme_void() +
   theme(
     legend.position = "bottom",
-    panel.grid = element_blank()
+    plot.title = element_text(face = "bold")
   )
-
-# Combine both graphs  ---------------------------------------------- SUBJECT TO CHANGE 
-national_graph / county_graph +
-  plot_layout(heights = c(1, 4)) +
-  plot_annotation(
-    title = "Contribution of retests to successful NCT outcomes",
-    subtitle = "National trend and county comparison, 2006–2024",
-    theme = theme(
-      plot.title = element_text(face = "bold")
-    )
-  )
- # ---------------------------------------------- SUBJECT TO CHANGE 
-county_order |> #top 5 counties with highest cotribution 
-  slice_max(past_percentage, n = 5)
-
-county_order |> #lowest 5 with lowest contribution
-  slice_min(past_percentage, n = 5)
-
-
-
 ```
 
+#### Findings
+Mayo, Galway and Dublin had the lowest standard deviations, at 2.09, 2.12 and 2.14 percentage points respectively. Roscommon and Leitrim had the highest standard deviations, at 5.41 and 5.17 percentage points respectively.
+
+For example, Dublin maintained a relatively stable proportion of successful NCT outcomes achieved through retesting, with a standard deviation of just 2.14 percentage points. In comparison, Roscommon experienced greater variation, with a standard deviation of 5.41 percentage points, more than twice that of Mayo.
+
+There were noticeable differences between neighbouring counties. For example, Mayo had the lowest standard deviation while its neighbouring county Roscommon had the highest. Galway was also among the most consistent counties despite neighbouring Roscommon. This shows that counties in the same part of Ireland did not necessarily have similar levels of consistency.
+
 ### Conclusion
+The results show that the consistency of retest contributions varied across Irish counties between 2006 and 2024. Mayo, Galway and Dublin had the most consistent contributions, while Roscommon, Leitrim and Longford experienced the greatest variation. Roscommon's standard deviation was more than twice that of Mayo. Overall, geographical proximity did not necessarily mean similar levels of consistency.
 
+#### Limitations
+The calculated percentage represents the share of successful NCT outcomes achieved through retesting, rather than the probability of passing a retest. A low standard deviation does not mean that a county has a low retest contribution or that its test centres perform better.
 
-
+Standard deviation measures the overall variation around the mean but does not show whether a county experienced a gradual change or sudden fluctuations. Each year contributes equally to the calculation, regardless of testing volume. The counties represent the location of test centres rather than where vehicle owners live. The data does not establish what caused the differences, and there is no data available for 2013.
 
 #### Sources
 
-- ST302 group project NCT test-centre dataset, `cartest.Rdata` (2006–2024, excluding 2013).
-- Centre-to-county lookup constructed for the group project from the centre names and locations.
-- [Group project resources](/resources)
+- Central Statistics Office (CSO), car test data provided by the lecturer for Group B, `cartest.Rdata` (2006--2024, excluding 2013).
+- Centre-to-county and province lookup constructed for the group project from the centre names and locations.
 
 #### Individual contribution
 
-Sean Ryan Yates (24735845): research question on the contribution of successful retests, centre-to-county mapping, data reshaping and aggregation, validation of the total statistics, national trend and county heatmap, interpretation of results and conclusion for this question.
+**Sean Ryan Yates — Consistency of NCT retest contributions across Irish counties (2006–2024).**
 
-
+Responsible for the research question, centre-to-county-to-province lookup table, county-level aggregation, calculation of annual retest contributions and standard deviations across all 26 counties, and construction of a colour-blind-friendly choropleth map using CSO boundary data. Also responsible for the mathematical explanations, visualisation justification, interpretation, findings, limitations and conclusion for this research question.
