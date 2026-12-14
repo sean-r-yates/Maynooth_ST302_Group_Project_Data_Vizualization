@@ -1,0 +1,550 @@
+---
+output:
+  html_document:
+    code_folding: hide
+---
+
+```{=html}
+<style>
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  .main-container {
+    max-width: 100% !important;
+  }
+
+  body {
+    font-size: 10pt;
+    line-height: 1.3;
+  }
+
+  .code-folding-btn {
+    display: none !important;
+  }
+
+  .figure {
+    margin-bottom: 5px;
+  }
+}
+p.caption {
+  font-size: 8pt;
+  line-height: 1.2;
+  margin-top: 3px;
+}
+</style>
+```
+
+```{r setup, include=FALSE}
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(sf)
+library(scales)
+load("data/cartest.Rdata")
+```
+
+## Group B - Data Vizualization
+
+### **Introduction to the data**
+
+The National Car Test (NCT) checks the road worthiness of vehicles in Ireland.
+
+The data was provided by the lecturer and comes from the Central Statistics Office (CSO). It contains car test data from Ireland for 51 named test centres across 18 available years between 2006 and 2024. The year 2013 is not included in the original dataset.
+
+Question 1: Which Irish counties had the most consistent contribution of successful retests to total NCT passes between 2006 and 2024?
+
+Question 2: Which NCT centres, and which parts of the country, have seen the fastest growth in demand between 2006 and 2024, once we allow for the fact that centres opened at different times?
+
+Question 3: What did COVID-19 do to car testing in 2020, and how fast did it recover?
+
+Question 4: How have national initial NCT failure rates changed over time?
+
+Question 5: Have differences in initial failure rates between individual test centres increased or decreased over time?
+
+### **Data adjustments**
+
+A lookup table was created to assign each NCT test centre to its respective county and province. The data was filtered to retain initial passes and successful retests, excluding the national summary row and missing observations. The data was reshaped, years were converted to numeric values, and observations were aggregated by county and year. The annual percentage contribution of successful retests to total passes was calculated, followed by the standard deviation across the available years. Counties were then ordered by standard deviation to compare consistency. Standard deviation was selected because it expresses variability in percentage points, allowing for straightforward comparisons of consistency between counties.
+
+CSO geographical boundary data was imported, county names were standardised, and the coordinate reference system was corrected to the Irish National Grid (EPSG:29903). The geographical data was then joined with the calculated county statistics to construct the choropleth map.
+
+To calculate the demand in the cars tested, the data was reshaped into long format. Only *Total Number of Cars Tested* statistic was used as that measured the demand the best, without distinguishing between passes or fails. To compare the test centres that have opened in 2006 and those who have opened later a baseline year is taken. For those who have opened in 2006, that year is taken as baseline, however for test centres that have opened later, their second year after opening is taken as a baseline to account for possible part-year opening.
+
+The growth is then measures as the compound annual growth rate (CAGR) from the baseline year to 2024: $\text{CAGR} = (\text{count}_{2024}/\text{count}_{\text{baseline}})^{1/\text{years}} - 1$. Unlike total growth, CAGR puts centres with different start dates on the same scale.Test centres were kept that were still in open in 2024 and had at least five years between their baseline and 2024, as growth rates over shorter periods are too unstable to compare. 47 out of 51 test centres were kept that met these conditions.
+
+To compare the effect of COVID-19 across test centres, the Total Number of Cars Tested statistic was used. As test centres vary considerably in size, raw counts could not be compared directly. Instead, each centre's annual count was expressed as a percentage of its 2019 level:$\text{Cars tested (\% of 2019)} = \dfrac{\text{count}_{\text{year}}}{\text{count}_{2019}} \times 100$
+
+A value of 100% indicates the same number of cars tested as in 2019, while 70% indicates a 30% decrease. 2019 was chosen as the baseline because it was the last full year before the COVID-19 restrictions. Test centres without a 2019 observation were excluded, as no comparison could be made. The test centres were then grouped into the four provinces (Leinster, Munster, Connacht and Ulster), and the mean percentage was calculated for each province and year. As 2013 is missing from the source data, a gap appears in the graph for that year.
+
+For the annual boxplots and weighted line graph - A new dataset was created from the original which only includes test centers, pass:initial test and fail:initial test and the corresponding years. The first failure rate was calculated for each year and test center. National results were kept separate from individual test center results.
+
+```{r data-adjustments}
+
+#look up table
+centre_counties <- tribble(
+  ~centre, ~county, ~province,
+  "Abbeyfeale", "Limerick", "Munster",
+  "Arklow", "Wicklow", "Leinster",
+  "Athlone", "Westmeath", "Leinster",
+  "Ballina", "Mayo", "Connacht",
+  "Ballinasloe", "Galway", "Connacht",
+  "Cahir", "Tipperary", "Munster",
+  "Cahirciveen", "Kerry", "Munster",
+  "Carlow", "Carlow", "Leinster",
+  "Carndonagh", "Donegal", "Ulster",
+  "Carrick-on-Shannon", "Leitrim", "Connacht",
+  "Castlerea", "Roscommon", "Connacht",
+  "Castleisland", "Kerry", "Munster",
+  "Cavan", "Cavan", "Ulster",
+  "Charleville", "Cork", "Munster",
+  "Clifden", "Galway", "Connacht",
+  "Cork Blarney", "Cork", "Munster",
+  "Cork Little Island", "Cork", "Munster",
+  "Deansgrange", "Dublin", "Leinster",
+  "Derrybeg", "Donegal", "Ulster",
+  "Donegal", "Donegal", "Ulster",
+  "Drogheda", "Louth", "Leinster",
+  "Dundalk", "Louth", "Leinster",
+  "Ennis", "Clare", "Munster",
+  "Enniscorthy", "Wexford", "Leinster",
+  "Fonthill", "Dublin", "Leinster",
+  "Galway", "Galway", "Connacht",
+  "Greenhills", "Dublin", "Leinster",
+  "Kells", "Meath", "Leinster",
+  "Kilkenny", "Kilkenny", "Leinster",
+  "Killarney", "Kerry", "Munster",
+  "Letterkenny", "Donegal", "Ulster",
+  "Limerick", "Limerick", "Munster",
+  "Longford", "Longford", "Leinster",
+  "Macroom", "Cork", "Munster",
+  "Monaghan", "Monaghan", "Ulster",
+  "Mullingar", "Westmeath", "Leinster",
+  "Naas", "Kildare", "Leinster",
+  "Navan", "Meath", "Leinster",
+  "Nenagh", "Tipperary", "Munster",
+  "Northpoint", "Dublin", "Leinster",
+  "Northpoint Ballymun 1", "Dublin", "Leinster",
+  "Northpoint Ballymun 2", "Dublin", "Leinster",
+  "Portlaoise", "Laois", "Leinster",
+  "Skibbereen", "Cork", "Munster",
+  "Sligo", "Sligo", "Connacht",
+  "Tralee", "Kerry", "Munster",
+  "Tuam", "Galway", "Connacht",
+  "Tullamore", "Offaly", "Leinster",
+  "Waterford", "Waterford", "Munster",
+  "Westport", "Mayo", "Connacht",
+  "Youghal", "Cork", "Munster"
+)
+
+
+initial_longer <- cartest |>
+  filter(
+    Test.Centre != "All test results",
+    Statistic %in% c(
+      "Pass: Initial Test",
+      "Pass: Following Re-Test"
+    )
+  ) |>
+  mutate(
+    centre = as.character(Test.Centre),
+    outcome = recode(as.character(Statistic),
+      "Pass: Initial Test" = "pass",
+      "Pass: Following Re-Test" = "retest_pass"
+    )
+  ) |>
+  select(centre, outcome, matches("^20[0-9]{2}$")) |>
+  pivot_longer(
+    cols = matches("^20[0-9]{2}$"),
+    names_to = "year",
+    values_to = "count"
+  ) |>
+  mutate(year = as.numeric(year))
+
+county_data <- initial_longer |>
+  pivot_wider(names_from = outcome, values_from = count) |>
+  drop_na(centre, pass, retest_pass) |>
+  left_join(centre_counties, by = "centre")
+
+county_rates <- county_data |>
+  group_by(county, province, year) |>
+  summarise(
+    pass = sum(pass),
+    retest_pass = sum(retest_pass),
+    .groups = "drop"
+  ) |>
+  mutate(
+    total_pass = pass + retest_pass,
+    retest_percentage = 100 * retest_pass / total_pass
+  ) |>
+  complete(nesting(county, province), year = 2006:2024)
+
+county_consistency <- county_rates |>
+  group_by(county) |>
+  summarise(
+    years = n_distinct(year[is.finite(retest_percentage)]),
+    variation = sd(retest_percentage, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  arrange(variation)
+  ###
+#######
+
+  # 1. Number of cars tested at each centre, reshaped from wide (one column per year) to long
+  tested <- cartest |>
+  mutate(Test.Centre = trimws(gsub("[^A-Za-z0-9 -]", "", Test.Centre, useBytes = TRUE))) |>  # remove hidden characters (Youghal)
+  filter(Statistic == "Total Number of Cars Tested",
+         Test.Centre != "All test results") |>
+  select(-Statistic) |>
+  pivot_longer(-Test.Centre, names_to = "Year", values_to = "Count") |>
+  mutate(Year = as.numeric(sub("X", "", Year))) |>
+  filter(!is.na(Count))
+
+# 2. Baseline year: skip a possible part-year at opening, and never use 2020 (COVID)
+baseline <- tested |>
+  group_by(Test.Centre) |>
+  mutate(first_year = min(Year)) |>
+  filter(first_year == 2006 | Year > first_year) |>
+  slice_min(Year, n = 1) |>
+  ungroup() |>
+  select(Test.Centre, first_year, base_year = Year, base_count = Count)
+
+# 4. Average annual growth rate (CAGR) from the baseline year to 2024
+growth <- tested |>
+  filter(Year == 2024) |>
+  select(Test.Centre, count_2024 = Count) |>
+  inner_join(baseline, by = "Test.Centre") |>
+  left_join(centre_counties, by = c("Test.Centre" = "centre")) |>
+  mutate(years    = 2024 - base_year,
+         cagr     = (count_2024 / base_count)^(1 / years) - 1,
+         cohort   = ifelse(first_year == 2006, "In data since 2006", "Opened after 2006"),
+         Province = factor(province,
+                           levels = c("Leinster", "Munster", "Connacht", "Ulster"))) |>
+  filter(years >= 5) |>
+  arrange(desc(cagr))
+
+if (anyNA(growth$Province))
+  stop("No province for: ",
+       paste0("'", growth$Test.Centre[is.na(growth$Province)], "'", collapse = ", "))
+
+######
+initial_data <- cartest %>%
+  filter(Statistic %in% c("Pass: Initial Test",
+                          "Fail: Initial Test")) %>%
+  pivot_longer(
+    cols = matches("^20[0-9]{2}$"),
+    names_to = "Year",
+    values_to = "Number"
+  ) %>%
+  mutate(Year = as.numeric(Year)) %>%
+  pivot_wider(
+    names_from = Statistic,
+    values_from = Number
+  )
+
+
+
+initial_data <- initial_data %>%
+  filter(!is.na(`Pass: Initial Test`),
+         !is.na(`Fail: Initial Test`)) %>%
+  filter(`Pass: Initial Test` +
+           `Fail: Initial Test` > 0) %>%
+  mutate(
+    Failure_Rate = `Fail: Initial Test` /
+      (`Pass: Initial Test` +
+         `Fail: Initial Test`) * 100
+  )
+
+# National results - Ankush
+
+national_data <- initial_data %>%
+  filter(Test.Centre == "All test results")
+
+# Individual test centres - Roxanne
+
+centre_data <- initial_data %>%
+  filter(Test.Centre != "All test results")
+
+
+
+```
+
+### **Analysis**
+
+::::: {style="display: flex; align-items: center; gap: 15px; break-inside: avoid;"}
+::: {style="flex: 0 0 65%; min-width: 0;"}
+```{r ireland graph, fig.align='center', fig.width=7, fig.height=8, dpi=300, out.width='90%', fig.cap = "Figure 1: The map displays the standard deviation of the annual percentage contribution of successful retests to total NCT passes for each county between 2006 and 2024, excluding 2013. Lower values represent counties with greater consistency over the years, while higher values represent counties with greater variation."}
+
+ie_counties <- st_read("data/ie_county_26.json", quiet = TRUE) |>
+  transmute(county = tools::toTitleCase(tolower(trimws(AREA_NAME))))
+
+ie_counties <- ie_counties |>
+  st_set_crs(NA) |>
+  st_set_crs(29903)
+
+map_data <- ie_counties |>
+  left_join(county_consistency, by = "county") |>
+  st_transform(29903)
+
+ggplot(map_data) +
+  geom_sf(aes(fill = variation), colour = "white", linewidth = 0.4) +
+  geom_sf_label(
+    aes(label = paste0(
+                      county, "\n",
+                      round(variation, 2), " pp"
+                )),
+    size = 2.5,
+    fill = scales::alpha("white",0.5),
+    label.padding = grid::unit(0.1, "lines"),
+    fun.geometry = st_point_on_surface
+  ) +
+  scale_fill_viridis_c(
+    option = "plasma",
+    direction = -1,
+    name = "Standard deviation (pp)",
+    breaks = c(
+      min(county_consistency$variation),
+      3, 4, 5,
+      max(county_consistency$variation)
+    ),
+    labels = c(
+      "2.09\nMost consistent",
+      "3 pp",
+      "4 pp",
+      "5 pp",
+      "5.41\nLeast consistent"
+    ),
+    guide = guide_colourbar(
+      barwidth = grid::unit(12, "cm"),
+      barheight = grid::unit(0.5, "cm"),
+      title.position = "top",
+      title.hjust = 0.5
+    )
+  ) +
+  labs(
+    title = "Consistency of successful NCT retest contributions",
+    subtitle = "2006–2024 | Lower standard deviation indicates greater consistency"
+  ) +
+  theme_void() +
+  theme(
+    legend.position = "bottom",
+    plot.title = element_text(face = "bold")
+  )
+```
+:::
+
+::: {style="flex: 1; min-width: 0;"}
+The choropleth map shows how the contribution of successful retests to total NCT passes varied across Irish counties from 2006 to 2024. The standard deviations range from 2.09 to 5.41 percentage points, meaning the highest standard deviation was more than twice the lowest. Bright yellow counties on the map show areas where this retest contribution remained relatively stable over time, while darker purple and blue counties highlight areas that experienced greater variability over time.
+:::
+:::::
+
+::::: {style="display: flex; align-items: center; gap: 25px;"}
+::: {style="width: 60%;"}
+```{r lollipop graph , fig.cap = "Figure 2: Average annual growth rate (CAGR) in the number of cars tested at each NCT centre, from its baseline year to 2024. Centres are grouped by province and ranked from fastest to slowest growth within each province, Colour shows the province; a triangle marks a centre that opened after 2006.", fig.height = 6,fig.width=6,out.width='100%' ,warning=FALSE}
+prov_cols <- c(Leinster = "#B22C2C", Munster = "#422CB2",
+               Connacht = "#99540F", Ulster = "#2C85B2")
+ 
+# group centres by province, fastest first within each province (top to bottom)
+growth_plot <- growth |>
+  arrange(Province, desc(cagr)) |>
+  mutate(label = factor(Test.Centre, levels = rev(Test.Centre)))
+ 
+# colour each centre name by its province, in the order the names appear on the axis
+label_cols <- prov_cols[as.character(rev(growth_plot$Province))]
+ 
+ggplot(growth_plot, aes(x = cagr, y = label)) +
+  geom_segment(aes(x = 0, xend = cagr, yend = label), colour = "grey70") +
+  geom_point(aes(colour = Province, shape = cohort), size = 2.2) +
+  geom_text(aes(label = percent(cagr, accuracy = 0.1)), # percentages next to each centre
+            hjust = -0.3, size = 3, colour = "grey30") +
+  scale_x_continuous(labels = label_percent(),
+                     expand = expansion(mult = c(0.02, 0.12))) +
+  scale_colour_manual(values = prov_cols) +
+  scale_shape_manual(values = c(16, 17)) +
+  theme_minimal() +
+  theme(axis.text.y = element_text(colour = label_cols),
+        panel.grid.major.y = element_blank()) +
+  labs(title = "Average annual growth in cars tested", y = NULL,
+       x = "Average annual growth rate (CAGR)",
+       subtitle = "Growth in demand between 2006 and 2024, once we allow for the fact that centres opened at different times",
+       colour = "Province", shape = NULL)
+
+```
+:::
+
+::: {style="width: 40%;"}
+The graph shows the average annual growth rate in cars tested at each centre, grouped by province. Leinster had the fastest growth, with a median of 5.6% per year, followed by Munster (4.8%), Connacht (4.4%) and Ulster (4.3%). Leinster also had the widest spread, from Fonthill (2.7%) to Arklow (8.1%), the fastest-growing centre in the country, while Ulster's centres were the most consistent (3.4%–4.8%). The fastest growth was concentrated outside Dublin (e.g. Arklow, Dundalk, Tullamore and Drogheda, all above 6.5%), whereas most Dublin centres grew relatively slowly. Centres that opened after 2006 (triangles) were spread across the whole range.
+:::
+:::::
+
+```{r boxplots , fig.cap="Figure 3: Variation in initial NCT failure rates across test centres increased from 2006 to 2024. With the IQR rising from 4.49 to 6.60 percentage points.",fig.width=12}
+#notes : ankush move your caption to fig.cap=
+
+ggplot(centre_data, aes(x = Year, y = Failure_Rate)) +
+    annotate("rect",
+           xmin = 2019.5, xmax = 2020.5,
+           ymin = -Inf, ymax = Inf,
+           fill = "grey85", alpha = 0.6) +
+  geom_boxplot(
+    aes(group = Year),
+    fill = "lightblue",
+    width 
+    = 0.6,
+    outlier.alpha = 0.5
+  ) +
+  geom_line(
+    data = national_data,
+    aes(group = ifelse(Year <= 2012, 1, 2), colour = "National failure rate"),
+    linewidth = 1
+  ) +
+  geom_point(
+    data = national_data,
+    aes(colour = "National failure rate"),
+    size = 2
+  ) +
+  scale_colour_manual(
+    values = c("National failure rate" = "darkorange")
+  ) +
+  scale_x_continuous(
+    breaks = seq(2006, 2024, by = 1),
+    minor_breaks = NULL
+  ) +
+  scale_y_continuous(
+    breaks = seq(25, 75, by = 5),
+    labels = scales::label_number(suffix = "%"),
+    minor_breaks = NULL
+  ) +
+  coord_cartesian(ylim = c(25, 75)) +
+  labs(
+    title = "Initial NCT Failure Rates in Ireland (2006–2024)",
+    subtitle = "National trend and variation across individual test centres",
+    x = "Year of Initial NCT Test",
+    y = "Initial NCT Failure Rate (%)",
+    colour = NULL) +
+  theme_minimal() +
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    axis.text = element_text(size = 11),
+    axis.title = element_text(size = 12),
+    plot.title = element_text(size = 16, face = "bold")
+  )
+```
+
+Boxplots show the variation between individual test centers in initial NCT failure rates from 2006 to 2024. The interquartile range (IQR) increased from 4.49 percentage points in 2006 to 6.60 percentage points in 2024 – a rise of almost 47%. This means that in 2006 the middle 50% of test centers had more similar failure rates than in 2024. The variation from year to year fluctuated, but the overall difference between test centers increased over time. The boxplots show the variation of failure rates of individual centers. The orange line is the national failure rate, which fluctuated around 50% throughout the period(2006 - 2024). with no significant upward/downward trend. The most significant fluctuation occurred in the years 2020 and 2021 with 2022 being the lowest.
+
+```{r covid-plot, fig.cap="Figure 4: Number of cars tested at each test centre as a % of its 2019 level, by province, 2006–2024. Grey lines are individual test centres and the coloured line is the province mean. The dotted line is 100% (the same as 2019) and the grey band marks 2020 (COVID-19). In every province testing fell to about 70–75% of the 2019 level in 2020 and was back to about 100% in 2021. No data for 2013.", fig.width=8, warning=F, fig.align = "center"}
+covid <- cartest |>
+  mutate(Test.Centre = trimws(gsub("[^A-Za-z0-9 -]", "", Test.Centre, useBytes = TRUE))) |>
+  filter(Statistic == "Total Number of Cars Tested",
+         Test.Centre != "All test results") |>
+  select(-Statistic) |>
+  pivot_longer(-Test.Centre, names_to = "Year", values_to = "Count") |>
+  mutate(Year = as.numeric(sub("X", "", Year))) |>
+  filter(Year %in% 2006:2024, !is.na(Count)) |>
+  left_join(centre_counties, by = c("Test.Centre" = "centre")) |>
+  mutate(Province = factor(province,
+                           levels = c("Leinster", "Munster", "Connacht", "Ulster")))
+
+# each centre as a percentage of its own 2019 level
+covid_idx <- covid |>
+  group_by(Test.Centre) |>
+  filter(any(Year == 2019)) |>                      
+  mutate(pct_2019 = Count / Count[Year == 2019]) |>
+  ungroup() |>
+  complete(nesting(Test.Centre, Province), Year = 2006:2024)   # adds 2013 as NA
+
+
+# mean and median centre in each province, each year
+prov_idx <- covid_idx |>
+  group_by(Province, Year) |>
+  summarise(Median = median(pct_2019, na.rm = TRUE),
+            Mean   = mean(pct_2019, na.rm = TRUE), .groups = "drop") |>
+  pivot_longer(c(Median, Mean), names_to = "Summary", values_to = "pct_2019") |>
+  mutate(pct_2019 = ifelse(is.nan(pct_2019), NA, pct_2019))
+
+# for mean and median comparison
+show_summary <-  "Mean"
+
+ggplot(covid_idx, aes(x = Year, y = pct_2019)) +
+  annotate("rect", xmin = 2019.5, xmax = 2020.5, ymin = -Inf, ymax = Inf,
+           fill = "grey90") +
+  geom_hline(yintercept = 1, colour = "grey40", linetype = "dotted") +
+  geom_line(aes(group = Test.Centre), colour = "grey75", linewidth = 0.3) +
+  geom_line(data = filter(prov_idx, Summary %in% show_summary),
+            aes(colour = Province, linetype = Summary), linewidth = 1.1) +
+  facet_wrap(~ Province, ncol = 2) +
+  annotate("rect", xmin = 2012.5, xmax = 2013.5, ymin = -Inf, ymax = Inf,
+           fill = "grey96") +
+  annotate("text", x = 2013, y = Inf, label = "no 2013\ndata",
+           vjust = 1.2, size = 2.5, colour = "grey50") +
+  scale_colour_manual(values = c(Leinster = "#0072B2", Munster = "#D55E00",
+                                 Connacht = "#009E73", Ulster = "#CC79A7"),
+                      guide = "none") +
+  scale_linetype_manual(values = c(Median = "dashed", Mean = "solid")) +
+  scale_y_continuous(labels = label_percent()) +
+  scale_x_continuous(breaks = seq(2006, 2024, by = 2)) +
+  theme_minimal() +
+  theme(legend.position = "top", panel.grid.minor = element_blank()) +
+  labs(x = "Year", y = "Cars tested (% of 2019 level)", linetype = NULL)
+```
+
+*Before 2020* From 2006 to 2012 far fewer cars were tested, only about 50–75% of the 2019 level, but the number went up steadily every year (Figure 2). From 2014 to 2019 it was quite stable in all four provinces, staying between about 95% and 110% of the 2019 level. The national initial failure rate was also fairly stable in these years, at around 50% (Figure 1).
+
+*What happened in 2020* 2020, the year of the COVID-19 pandemic (the grey band in both figures), shows a sharp drop in every province. Leinster fell to about 71%, Connacht and Ulster to about 72%, and Munster to about 75% of the 2019 level (Figure 2). So around a quarter fewer cars were tested, and the drop was very similar all over the country. In the same year the national failure rate went up from 50.0% to 56.3%, and the test centres were less similar to each other, with the IQR going from 4.68 to 8.18 (Figure 1). These changes happened at the same time as the COVID-19 lockdowns, but the data alone can't tell us if the pandemic caused them.
+
+*How fast it recovered* The recovery was very quick. In 2021 every province was back to about 100–104% of the 2019 level (Figure 2), and the national failure rate had dropped to about 47% (Figure 1), so both took only one year. After that the number of cars tested kept going up. By 2024 it was about 116–124% of the 2019 level, which is higher than before 2020. Leinster and Munster grew the most (about 124%) and Connacht and Ulster less (about 116%). Leinster also dipped a bit in 2022 before going up again.
+
+The grey lines are much more spread out after 2020, especially in Leinster, where some centres were at about 100% in 2024 and others at about 160%. This means the number of cars tested changed a lot more at some test centres than at others.
+
+### **Conclusion**
+
+**Q1 : Which Irish counties had the most consistent contribution of successful retests to total NCT passes between 2006 and 2024:**
+
+The analysis indicates that the stability of successful retest contributions varied noticeably across Irish counties between 2006 and 2024. Mayo, Galway and Dublin had the lowest standard deviations, at 2.09, 2.12 and 2.14 percentage points, respectively. At the other end of the scale, Roscommon, Leitrim, and Longford showed the highest variation. Interestingly, Mayo and Roscommon share a border, yet Roscommon's standard deviation was more than twice that of Mayo. This indicates that geographical proximity does not necessarily equate to similar levels of historical consistency.
+
+Mayo maintained the most consistent retest contribution while Roscommon was the least consistent. However, this only measures stability, not the quality of the tests. A higher or lower standard deviation does not mean that a county had a better or worse overall NCT performance, only that the annual percentage of successful retests varied more or less over the years.
+
+**Q2 : Which NCT centres, and which parts of the country, have seen the fastest growth in demand between 2006 and 2024, once we allow for the fact that centres opened at different times:**
+
+Demand for the NCT grew at every centre between 2006 and 2024, but not evenly across the country. Growth was strongest in Leinster, and especially in the towns surrounding Dublin, while Dublin's own centres, which were already the largest, and the centres in Connacht and Ulster grew more slowly. This suggests that demand for car testing is shifting towards the growing towns around Dublin, which may need more testing capacity in the future.
+
+Measuring growth per year from a carefully chosen baseline was essential, as a naive comparison would have made newly opened centres look like the fastest growers. However, CAGR uses only the baseline year and 2024, so an unusual value in either year can distort a centre's growth rate, and the results for Ulster and Connacht are based on only six and eight centres respectively.
+
+The data shows where demand grew, but not why: population growth, centre capacity and new centres opening nearby are possible explanations that would need further data to test.
+
+**Q3 : What did COVID-19 do to car testing in 2020, and how fast did it recover:** 2020, the year of the COVID-19 pandemic (the grey band in Figures 1 and 2), was very different from the other years. Around a quarter fewer cars were tested than in 2019, and this happened in all four provinces (Figure 2). In the same year the national initial failure rate went up from 50.0% to 56.3%, and the test centres became less similar to each other (Figure 1).
+
+By 2021 the number of cars tested was back to about the 2019 level in every province, and the failure rate had dropped to about 47%. By 2024 more cars were being tested than before 2020. However, the number of cars tested at each test centre stayed more spread out than before.
+
+One limitation is that the data only shows what changed in 2020, not why. The pandemic happened at the same time, but we can't say from this data that it caused these changes.
+
+**Q4 : How have national initial NCT failure rates changed over time?** 
+Overall, initial NCT fail rates have varied from time to time and also varied between test centers. The most noticeable change was in 2020, followed by a decline in next two years(2021 and 2022). By 2024, the national failure rate had started to rise again, which shows the changing pattern of initial NCT failure rates over the period of 2006 to 2024.
+
+**Q5 : Have differences in initial failure rates between individual test centres increased or decreased over time?** Between 2006 and 2024, the variation in initial NCT failure rates between individual test centers increased overall. The increased boxplot spread in 2024 relative to 2006 suggests that the failure rates became less consistent across test centers. The year to year variation changed but the interquartile range increased by about 47% over the study period.
+
+Thus individual test centers differed increasingly in their initial failure rates. But more variation does not necessarily mean differences in quality of testing, as the age and condition of the vehicles also impact failure rates. 
+
+### **Individual contribution**
+
+**Sean Ryan Yates - Which Irish counties had the most consistent contribution of successful retests to total NCT passes between 2006 and 2024?**
+
+Responsible for constructing the centre-to-county-to-province lookup table (in collaboration with Karolina), data cleaning, county-level aggregation, calculation of annual retest contributions and standard deviations across all 26 counties, and construction of a colour-blind-friendly choropleth map using CSO boundary data. Interpretation of results, and conclusion for this research question.
+
+**Karolina Sersniovaite - Which NCT centres, and which parts of the country, have seen the fastest growth in demand between 2006 and 2024, once we allow for the fact that centres opened at different times?**
+
+Responsible for data cleaning and reshaping, selecting a fair baseline year for each centre (skipping part-year openings), calculating the compound annual growth rate (CAGR) for each centre, and summarising growth by province. Also responsible for constructing a colour-blind-friendly lollipop chart of centre growth rates grouped by province, interpretation of results, and the conclusion for this research question.
+
+**Fernanda Lujan - What did COVID-19 do to the car testing in 2020, and how fast did it recover?**
+
+Responsible for constructing a colour-blind-friendly faceted line chart showing the number of cars tested at each centre as a percentage of its 2019 level, with the mean for each province and 2020 highlighted. The chart was redesign to match the style of the group's graphs. Also responsible for the introduction, data adjustment, analysis and conclusion for this research question, and for booking study rooms for group meetings .
+
+**Ankush - How have national initial NCT failure rates changed over time?** 
+
+Responsible for data cleaning, reshaping and calculating national initial NCT failure rates over time using the weighted line. Also responsible for constucting the national trend line, identifying key increases and decreses between 2006 to 2024, interpreting the results and writing the analysis and conclusion for the research question.
+
+**Roxanne - Have differences in initial failure rates between individual test centres increased or decreased over time?** 
+
+Responsible for data cleaning and reshaping, calculating annual initial failure rates for individual test centres, and measuring variation across centres using the interquartile range (IQR). Also responsible for constructing the annual boxplots, examining changes in the distribution of failure rates between 2006 and 2024, interpretation of results, and the conclusion for this research question.
